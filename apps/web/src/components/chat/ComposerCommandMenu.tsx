@@ -1,7 +1,13 @@
-import { type ProjectEntry, type ModelSlug, type ProviderKind } from "@t3tools/contracts";
+import {
+  type ProjectEntry,
+  type ModelSlug,
+  type ProviderKind,
+  type ProviderComposerSuggestionKind,
+  type ProviderComposerSuggestionTrigger,
+} from "@t3tools/contracts";
 import { memo } from "react";
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
-import { BotIcon } from "lucide-react";
+import { BotIcon, ZapIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
 import { Command, CommandItem, CommandList } from "../ui/command";
@@ -28,6 +34,16 @@ export type ComposerCommandItem =
       type: "model";
       provider: ProviderKind;
       model: ModelSlug;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "provider-suggestion";
+      provider: ProviderKind;
+      kind: ProviderComposerSuggestionKind;
+      trigger: ProviderComposerSuggestionTrigger;
+      name: string;
       label: string;
       description: string;
     };
@@ -68,7 +84,10 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
               ? "Searching workspace files..."
               : props.triggerKind === "path"
                 ? "No matching files or folders."
-                : "No matching command."}
+                : props.triggerKind === "slash-command" ||
+                    props.triggerKind === "dollar-skill"
+                  ? "No matching suggestions."
+                  : "No matching command."}
           </p>
         )}
       </div>
@@ -111,9 +130,12 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           model
         </Badge>
       ) : null}
-      <span className="flex min-w-0 items-center gap-1.5 truncate">
-        <span className="truncate">{props.item.label}</span>
-      </span>
+      {props.item.type === "provider-suggestion" ? (
+        props.item.trigger === "$"
+          ? <ZapIcon className="size-4 text-muted-foreground/80" />
+          : <BotIcon className="size-4 text-muted-foreground/80" />
+      ) : null}
+      <span className="shrink-0 font-medium">{props.item.label}</span>
       <span className="truncate text-muted-foreground/70 text-xs">{props.item.description}</span>
     </CommandItem>
   );

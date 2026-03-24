@@ -433,29 +433,6 @@ export default function ChatView({ threadId }: ChatViewProps) {
     },
     [removeComposerDraftImage, threadId],
   );
-  const removeComposerTerminalContextFromDraft = useCallback(
-    (contextId: string) => {
-      const contextIndex = composerTerminalContexts.findIndex(
-        (context) => context.id === contextId,
-      );
-      if (contextIndex < 0) {
-        return;
-      }
-      const nextPrompt = removeInlineTerminalContextPlaceholder(promptRef.current, contextIndex);
-      promptRef.current = nextPrompt.prompt;
-      setPrompt(nextPrompt.prompt);
-      removeComposerDraftTerminalContext(threadId, contextId);
-      setComposerCursor(nextPrompt.cursor);
-      setComposerTrigger(
-        detectComposerTrigger(
-          nextPrompt.prompt,
-          expandCollapsedComposerCursor(nextPrompt.prompt, nextPrompt.cursor),
-        ),
-      );
-    },
-    [composerTerminalContexts, removeComposerDraftTerminalContext, setPrompt, threadId],
-  );
-
   const serverThread = threads.find((t) => t.id === threadId);
   const fallbackDraftProject = projects.find((project) => project.id === draftThread?.projectId);
   const localDraftError = serverThread ? null : (localDraftErrorsByThreadId[threadId] ?? null);
@@ -595,6 +572,29 @@ export default function ChatView({ threadId }: ChatViewProps) {
     ? (sessionProvider ?? selectedProviderByThreadId ?? null)
     : null;
   const selectedProvider: ProviderKind = lockedProvider ?? selectedProviderByThreadId ?? "codex";
+  const removeComposerTerminalContextFromDraft = useCallback(
+    (contextId: string) => {
+      const contextIndex = composerTerminalContexts.findIndex(
+        (context) => context.id === contextId,
+      );
+      if (contextIndex < 0) {
+        return;
+      }
+      const nextPrompt = removeInlineTerminalContextPlaceholder(promptRef.current, contextIndex);
+      promptRef.current = nextPrompt.prompt;
+      setPrompt(nextPrompt.prompt);
+      removeComposerDraftTerminalContext(threadId, contextId);
+      setComposerCursor(nextPrompt.cursor);
+      setComposerTrigger(
+        detectComposerTrigger(
+          nextPrompt.prompt,
+          expandCollapsedComposerCursor(nextPrompt.prompt, nextPrompt.cursor),
+          selectedProvider,
+        ),
+      );
+    },
+    [composerTerminalContexts, removeComposerDraftTerminalContext, selectedProvider, setPrompt, threadId],
+  );
   const baseThreadModel = resolveModelSlugForProvider(
     selectedProvider,
     activeThread?.model ?? activeProject?.model ?? getDefaultModel(selectedProvider),
@@ -777,6 +777,7 @@ export default function ChatView({ threadId }: ChatViewProps) {
       detectComposerTrigger(
         nextCustomAnswer,
         expandCollapsedComposerCursor(nextCustomAnswer, nextCursor),
+        selectedProvider,
       ),
     );
     setComposerHighlightedItemId(null);
@@ -784,6 +785,7 @@ export default function ChatView({ threadId }: ChatViewProps) {
     activePendingProgress?.customAnswer,
     activePendingUserInput?.requestId,
     activePendingProgress?.activeQuestion?.id,
+    selectedProvider,
   ]);
   useEffect(() => {
     attachmentPreviewHandoffByMessageIdRef.current = attachmentPreviewHandoffByMessageId;
@@ -1023,6 +1025,7 @@ export default function ChatView({ threadId }: ChatViewProps) {
   const workspaceEntries = workspaceEntriesQuery.data?.entries ?? EMPTY_PROJECT_ENTRIES;
   const composerMenuItems = useMemo<ComposerCommandItem[]>(() => {
     if (!composerTrigger) return [];
+    const providerCatalogs = serverConfigQuery.data?.providerSuggestionCatalogs ?? [];
     if (composerTrigger.kind === "path") {
       return workspaceEntries.map((entry) => ({
         id: `path:${entry.kind}:${entry.path}`,
@@ -1058,12 +1061,57 @@ export default function ChatView({ threadId }: ChatViewProps) {
           description: "Switch this thread back to normal chat mode",
         },
       ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
+
+      // Discovered Claude commands (only for claudeAgent provider)
+      const claudeCatalog = selectedProvider === "claudeAgent"
+        ? (providerCatalogs.find((c) => c.provider === "claudeAgent") ?? null)
+        : null;
+      const claudeCommandItems: ComposerCommandItem[] = claudeCatalog
+        ? claudeCatalog.entries.map((entry) => ({
+            id: `provider-suggestion:claudeAgent:${entry.name}`,
+            type: "provider-suggestion" as const,
+            provider: "claudeAgent" as const,
+            kind: entry.kind,
+            trigger: entry.trigger,
+            name: entry.name,
+            label: entry.label,
+            description: entry.description ?? "Claude slash command",
+          }))
+        : [];
+
+      const allItems = [...slashCommandItems, ...claudeCommandItems];
       const query = composerTrigger.query.trim().toLowerCase();
       if (!query) {
-        return [...slashCommandItems];
+        return allItems;
       }
-      return slashCommandItems.filter(
-        (item) => item.command.includes(query) || item.label.slice(1).includes(query),
+      return allItems.filter((item) => {
+        if (item.type === "slash-command") {
+          return item.command.toLowerCase().includes(query) || item.label.slice(1).toLowerCase().includes(query);
+        }
+        if (item.type === "provider-suggestion") {
+          return item.name.toLowerCase().includes(query) || item.label.toLowerCase().includes(query);
+        }
+        return false;
+      });
+    }
+
+    if (composerTrigger.kind === "dollar-skill") {
+      const codexCatalog = providerCatalogs.find((c) => c.provider === "codex") ?? null;
+      if (!codexCatalog) return [];
+      const skillItems = codexCatalog.entries.map((entry) => ({
+        id: `provider-suggestion:codex:${entry.name}`,
+        type: "provider-suggestion" as const,
+        provider: "codex" as const,
+        kind: entry.kind,
+        trigger: entry.trigger,
+        name: entry.name,
+        label: entry.label,
+        description: entry.description ?? "Codex skill",
+      }));
+      const query = composerTrigger.query.trim().toLowerCase();
+      if (!query) return skillItems;
+      return skillItems.filter(
+        (item) => item.name.toLowerCase().includes(query) || item.label.toLowerCase().includes(query),
       );
     }
 
@@ -1083,7 +1131,7 @@ export default function ChatView({ threadId }: ChatViewProps) {
         label: name,
         description: `${providerLabel} · ${slug}`,
       }));
-  }, [composerTrigger, searchableModelOptions, workspaceEntries]);
+  }, [composerTrigger, searchableModelOptions, selectedProvider, serverConfigQuery.data?.providerSuggestionCatalogs, workspaceEntries]);
   const composerMenuOpen = Boolean(composerTrigger);
   const activeComposerMenuItem = useMemo(
     () =>
@@ -1229,12 +1277,12 @@ export default function ChatView({ threadId }: ChatViewProps) {
       }
       promptRef.current = insertion.prompt;
       setComposerCursor(nextCollapsedCursor);
-      setComposerTrigger(detectComposerTrigger(insertion.prompt, insertion.cursor));
+      setComposerTrigger(detectComposerTrigger(insertion.prompt, insertion.cursor, selectedProvider));
       window.requestAnimationFrame(() => {
         composerEditorRef.current?.focusAt(nextCollapsedCursor);
       });
     },
-    [activeThread, composerCursor, composerTerminalContexts, insertComposerDraftTerminalContext],
+    [activeThread, composerCursor, composerTerminalContexts, insertComposerDraftTerminalContext, selectedProvider],
   );
   const setTerminalOpen = useCallback(
     (open: boolean) => {
@@ -1918,11 +1966,11 @@ export default function ChatView({ threadId }: ChatViewProps) {
     setSendStartedAt(null);
     setComposerHighlightedItemId(null);
     setComposerCursor(collapseExpandedComposerCursor(promptRef.current, promptRef.current.length));
-    setComposerTrigger(detectComposerTrigger(promptRef.current, promptRef.current.length));
+    setComposerTrigger(detectComposerTrigger(promptRef.current, promptRef.current.length, selectedProvider));
     dragDepthRef.current = 0;
     setIsDragOverComposer(false);
     setExpandedImage(null);
-  }, [threadId]);
+  }, [selectedProvider, threadId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2654,7 +2702,7 @@ export default function ChatView({ threadId }: ChatViewProps) {
         setComposerCursor(collapseExpandedComposerCursor(promptForSend, promptForSend.length));
         addComposerImagesToDraft(composerImagesSnapshot.map(cloneComposerImageForRetry));
         addComposerTerminalContextsToDraft(composerTerminalContextsSnapshot);
-        setComposerTrigger(detectComposerTrigger(promptForSend, promptForSend.length));
+        setComposerTrigger(detectComposerTrigger(promptForSend, promptForSend.length, selectedProvider));
       }
       setThreadError(
         threadIdForSend,
@@ -2793,7 +2841,7 @@ export default function ChatView({ threadId }: ChatViewProps) {
       }));
       setComposerCursor(nextCursor);
       setComposerTrigger(
-        cursorAdjacentToMention ? null : detectComposerTrigger(value, expandedCursor),
+        cursorAdjacentToMention ? null : detectComposerTrigger(value, expandedCursor, selectedProvider),
       );
     },
     [activePendingUserInput],
@@ -3120,10 +3168,10 @@ export default function ChatView({ threadId }: ChatViewProps) {
       setPrompt(nextPrompt);
       const nextCursor = collapseExpandedComposerCursor(nextPrompt, nextPrompt.length);
       setComposerCursor(nextCursor);
-      setComposerTrigger(detectComposerTrigger(nextPrompt, nextPrompt.length));
+      setComposerTrigger(detectComposerTrigger(nextPrompt, nextPrompt.length, selectedProvider));
       scheduleComposerFocus();
     },
-    [scheduleComposerFocus, setPrompt],
+    [scheduleComposerFocus, selectedProvider, setPrompt],
   );
   const providerTraitsMenuContent = renderProviderTraitsMenuContent({
     provider: selectedProvider,
@@ -3183,14 +3231,14 @@ export default function ChatView({ threadId }: ChatViewProps) {
       }
       setComposerCursor(nextCursor);
       setComposerTrigger(
-        detectComposerTrigger(next.text, expandCollapsedComposerCursor(next.text, nextCursor)),
+        detectComposerTrigger(next.text, expandCollapsedComposerCursor(next.text, nextCursor), selectedProvider),
       );
       window.requestAnimationFrame(() => {
         composerEditorRef.current?.focusAt(nextCursor);
       });
       return true;
     },
-    [activePendingProgress?.activeQuestion, activePendingUserInput, setPrompt],
+    [activePendingProgress?.activeQuestion, activePendingUserInput, selectedProvider, setPrompt],
   );
 
   const readComposerSnapshot = useCallback((): {
@@ -3218,9 +3266,9 @@ export default function ChatView({ threadId }: ChatViewProps) {
     const snapshot = readComposerSnapshot();
     return {
       snapshot,
-      trigger: detectComposerTrigger(snapshot.value, snapshot.expandedCursor),
+      trigger: detectComposerTrigger(snapshot.value, snapshot.expandedCursor, selectedProvider),
     };
-  }, [readComposerSnapshot]);
+  }, [readComposerSnapshot, selectedProvider]);
 
   const onSelectComposerItem = useCallback(
     (item: ComposerCommandItem) => {
@@ -3272,6 +3320,24 @@ export default function ChatView({ threadId }: ChatViewProps) {
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
           expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
         });
+        if (applied) {
+          setComposerHighlightedItemId(null);
+        }
+        return;
+      }
+      if (item.type === "provider-suggestion") {
+        const replacement = `${item.trigger}${item.name} `;
+        const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+          snapshot.value,
+          trigger.rangeEnd,
+          replacement,
+        );
+        const applied = applyPromptReplacement(
+          trigger.rangeStart,
+          replacementRangeEnd,
+          replacement,
+          { expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd) },
+        );
         if (applied) {
           setComposerHighlightedItemId(null);
         }
@@ -3347,7 +3413,7 @@ export default function ChatView({ threadId }: ChatViewProps) {
       }
       setComposerCursor(nextCursor);
       setComposerTrigger(
-        cursorAdjacentToMention ? null : detectComposerTrigger(nextPrompt, expandedCursor),
+        cursorAdjacentToMention ? null : detectComposerTrigger(nextPrompt, expandedCursor, selectedProvider),
       );
     },
     [
@@ -3355,6 +3421,7 @@ export default function ChatView({ threadId }: ChatViewProps) {
       activePendingUserInput,
       composerTerminalContexts,
       onChangeActivePendingUserInputCustomAnswer,
+      selectedProvider,
       setPrompt,
       setComposerDraftTerminalContexts,
       threadId,
@@ -3732,7 +3799,9 @@ export default function ChatView({ threadId }: ChatViewProps) {
                               ? "Add feedback to refine the plan, or leave this blank to implement it"
                               : phase === "disconnected"
                                 ? "Ask for follow-up changes or attach images"
-                                : "Ask anything, @tag files/folders, or use / to show available commands"
+                                : selectedProvider === "codex"
+                                  ? "Ask anything, @tag files/folders, or use $ to show skills"
+                                  : "Ask anything, @tag files/folders, or use / to show commands"
                       }
                       disabled={isConnecting || isComposerApprovalState}
                     />

@@ -78,6 +78,7 @@ import { expandHomePath } from "./os-jank.ts";
 import { makeServerPushBus } from "./wsServer/pushBus.ts";
 import { makeServerReadiness } from "./wsServer/readiness.ts";
 import { decodeJsonResult, formatSchemaError } from "@t3tools/shared/schemaJson";
+import { getProviderSuggestionCatalogs } from "./composer/providerSuggestionCatalogs.ts";
 
 /**
  * ServerShape - Service API for server lifecycle control.
@@ -269,6 +270,8 @@ export const createServer = Effect.fn(function* (): Effect.fn.Return<
   );
 
   const providerStatuses = yield* providerHealth.getStatuses;
+
+  const providerSuggestionCatalogs = getProviderSuggestionCatalogs({ cwd });
 
   const clients = yield* Ref.make(new Set<WebSocket>());
   const logger = createLogger("ws");
@@ -615,6 +618,7 @@ export const createServer = Effect.fn(function* (): Effect.fn.Return<
     pushBus.publishAll(WS_CHANNELS.serverConfigUpdated, {
       issues: event.issues,
       providers: providerStatuses,
+      providerSuggestionCatalogs,
     }),
   ).pipe(Effect.forkIn(subscriptionsScope));
 
@@ -881,6 +885,7 @@ export const createServer = Effect.fn(function* (): Effect.fn.Return<
           issues: keybindingsConfig.issues,
           providers: providerStatuses,
           availableEditors,
+          providerSuggestionCatalogs,
         };
 
       case WS_METHODS.serverUpsertKeybinding: {

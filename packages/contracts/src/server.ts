@@ -4,6 +4,35 @@ import { KeybindingRule, ResolvedKeybindingsConfig } from "./keybindings";
 import { EditorId } from "./editor";
 import { ProviderKind } from "./orchestration";
 
+// ── Provider Composer Suggestion Catalog ────────────────────────────────────
+
+export const ProviderComposerSuggestionKind = Schema.Literals(["command", "skill"]);
+export type ProviderComposerSuggestionKind = typeof ProviderComposerSuggestionKind.Type;
+
+export const ProviderComposerSuggestionSource = Schema.Literals(["project", "user", "system"]);
+export type ProviderComposerSuggestionSource = typeof ProviderComposerSuggestionSource.Type;
+
+export const ProviderComposerSuggestionTrigger = Schema.Literals(["/", "$"]);
+export type ProviderComposerSuggestionTrigger = typeof ProviderComposerSuggestionTrigger.Type;
+
+export const ProviderComposerSuggestion = Schema.Struct({
+  provider: ProviderKind,
+  kind: ProviderComposerSuggestionKind,
+  trigger: ProviderComposerSuggestionTrigger,
+  name: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  description: Schema.optional(TrimmedNonEmptyString),
+  source: ProviderComposerSuggestionSource,
+  sourcePath: Schema.String,
+});
+export type ProviderComposerSuggestion = typeof ProviderComposerSuggestion.Type;
+
+export const ServerProviderSuggestionCatalog = Schema.Struct({
+  provider: ProviderKind,
+  entries: Schema.Array(ProviderComposerSuggestion),
+});
+export type ServerProviderSuggestionCatalog = typeof ServerProviderSuggestionCatalog.Type;
+
 const KeybindingsMalformedConfigIssue = Schema.Struct({
   kind: Schema.Literal("keybindings.malformed-config"),
   message: TrimmedNonEmptyString,
@@ -52,6 +81,7 @@ export const ServerConfig = Schema.Struct({
   issues: ServerConfigIssues,
   providers: ServerProviderStatuses,
   availableEditors: Schema.Array(EditorId),
+  providerSuggestionCatalogs: Schema.optional(Schema.Array(ServerProviderSuggestionCatalog)),
 });
 export type ServerConfig = typeof ServerConfig.Type;
 
@@ -67,5 +97,6 @@ export type ServerUpsertKeybindingResult = typeof ServerUpsertKeybindingResult.T
 export const ServerConfigUpdatedPayload = Schema.Struct({
   issues: ServerConfigIssues,
   providers: ServerProviderStatuses,
+  providerSuggestionCatalogs: Schema.optional(Schema.Array(ServerProviderSuggestionCatalog)),
 });
 export type ServerConfigUpdatedPayload = typeof ServerConfigUpdatedPayload.Type;

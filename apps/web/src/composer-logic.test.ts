@@ -248,3 +248,95 @@ describe("parseStandaloneComposerSlashCommand", () => {
     expect(parseStandaloneComposerSlashCommand("/plan explain this")).toBeNull();
   });
 });
+
+describe("detectComposerTrigger with provider parameter", () => {
+  it("detects $skill trigger when provider is codex", () => {
+    const text = "$rev";
+    const trigger = detectComposerTrigger(text, text.length, "codex");
+
+    expect(trigger).toEqual({
+      kind: "dollar-skill",
+      query: "rev",
+      rangeStart: 0,
+      rangeEnd: text.length,
+    });
+  });
+
+  it("does not detect $skill trigger when provider is claudeAgent", () => {
+    const text = "$rev";
+    const trigger = detectComposerTrigger(text, text.length, "claudeAgent");
+
+    expect(trigger).toBeNull();
+  });
+
+  it("does not detect $skill trigger when provider is undefined", () => {
+    const text = "$rev";
+    const trigger = detectComposerTrigger(text, text.length);
+
+    expect(trigger).toBeNull();
+  });
+
+  it("detects $skill trigger mid-sentence at token boundary", () => {
+    const text = "please run $review-pr";
+    const trigger = detectComposerTrigger(text, text.length, "codex");
+
+    expect(trigger).toEqual({
+      kind: "dollar-skill",
+      query: "review-pr",
+      rangeStart: "please run ".length,
+      rangeEnd: text.length,
+    });
+  });
+
+  it("does not detect $ embedded in a normal word", () => {
+    const text = "cost$100";
+    const trigger = detectComposerTrigger(text, text.length, "codex");
+
+    // $ is not at a token boundary so this should not trigger
+    expect(trigger?.kind).not.toBe("dollar-skill");
+  });
+
+  it("detects $ at start of new line in multiline text", () => {
+    const text = "first line\n$sk";
+    const trigger = detectComposerTrigger(text, text.length, "codex");
+
+    expect(trigger).toEqual({
+      kind: "dollar-skill",
+      query: "sk",
+      rangeStart: "first line\n".length,
+      rangeEnd: text.length,
+    });
+  });
+
+  it("keeps /model behavior unchanged with provider parameter", () => {
+    const text = "/model";
+    const trigger = detectComposerTrigger(text, text.length, "claudeAgent");
+
+    expect(trigger).toEqual({
+      kind: "slash-model",
+      query: "",
+      rangeStart: 0,
+      rangeEnd: text.length,
+    });
+  });
+
+  it("keeps /plan as slash-command with provider parameter", () => {
+    const text = "/plan";
+    const trigger = detectComposerTrigger(text, text.length, "claudeAgent");
+
+    expect(trigger).toEqual({
+      kind: "slash-command",
+      query: "plan",
+      rangeStart: 0,
+      rangeEnd: text.length,
+    });
+  });
+
+  it("slash command detection still requires line-start", () => {
+    const text = "some text /plan";
+    const trigger = detectComposerTrigger(text, text.length, "claudeAgent");
+
+    // /plan mid-line should not be a slash-command
+    expect(trigger?.kind).not.toBe("slash-command");
+  });
+});

@@ -198,6 +198,7 @@ describe("wsNativeApi", () => {
         },
       ],
       providers: defaultProviders,
+      providerSuggestionCatalogs: [],
     } as const;
     emitPush(WS_CHANNELS.serverConfigUpdated, payload);
 
@@ -220,10 +221,12 @@ describe("wsNativeApi", () => {
     emitPush(WS_CHANNELS.serverConfigUpdated, {
       issues: [{ kind: "keybindings.malformed-config", message: "bad json" }],
       providers: defaultProviders,
+      providerSuggestionCatalogs: [],
     });
     emitPush(WS_CHANNELS.serverConfigUpdated, {
       issues: [],
       providers: defaultProviders,
+      providerSuggestionCatalogs: [],
     });
 
     expect(listener).toHaveBeenCalledTimes(2);
